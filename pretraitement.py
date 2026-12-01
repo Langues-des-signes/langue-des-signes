@@ -190,14 +190,18 @@ def chaine_complete(image_bgr, seuils, fond_bgr=None, zone=config.ZONE, masquer_
         r["peau_et_mouvement"] = m
     propre, etapes = nettoyer_masque(m)
     r.update(etapes)
-    boite = boite_carree(propre)
+    # Le masque est replacé dans l'image entière avant de calculer la boîte et de découper :
+    # si la main touche le bord du cadre jaune, on garde quand même tout le carré autour
+    # d'elle (comme les photos d'entraînement, découpées dans l'image entière).
+    masque_image = np.zeros(image_bgr.shape[:2], np.uint8)
+    masque_image[zy1:zy1 + propre.shape[0], zx1:zx1 + propre.shape[1]] = propre
+    boite = boite_carree(masque_image)
     if boite is None:
         r["boite"] = None
         r["entree_cnn"] = None
         return r
-    r["entree_cnn"] = vers_cnn(roi, boite, propre, masquer_fond)
-    bx1, by1, bx2, by2 = boite
-    r["boite"] = (bx1 + zx1, by1 + zy1, bx2 + zx1, by2 + zy1)
+    r["entree_cnn"] = vers_cnn(image_bgr, boite, masque_image, masquer_fond)
+    r["boite"] = boite
     return r
 
 

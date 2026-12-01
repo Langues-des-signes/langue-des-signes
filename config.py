@@ -37,9 +37,11 @@ FICHIER_MODELE_MAIN = DOSSIER_MODELES / "hand_landmarker.task"
 CB_MIN, CB_MAX = 77, 127
 CR_MIN, CR_MAX = 133, 173
 
-# Zone de l'écran où on fait les signes (fractions de la largeur et hauteur).
-# Le visage reste en dehors, ce qui évite qu'il soit pris pour une main.
-ZONE = (0.55, 0.10, 0.95, 0.75)   # x1, y1, x2, y2
+# Zone de l'écran où on fait les signes (fractions de la largeur et hauteur), utilisée par
+# le moteur « Couleur de peau + CNN » (cadre jaune). Le visage reste en dehors, ce qui évite
+# qu'il soit pris pour une main. L'image est affichée en miroir : la main gauche apparaît à
+# GAUCHE de l'écran, donc le cadre est à gauche quand on signe de la main gauche.
+ZONE = (0.05, 0.10, 0.45, 0.75) if MAIN_UTILISEE == "gauche" else (0.55, 0.10, 0.95, 0.75)
 
 # Lissage dans le temps pour le direct
 NB_IMAGES_VOTE = 10        # vote majoritaire sur les 10 dernières images
