@@ -1287,42 +1287,68 @@ class App:
         return cam
 
     def lancer(self):
+        empecher_veille(True)      # pas de mise en veille tant que l'appli est ouverte
         cam = self.ouvrir_camera()
-        # fenêtre redimensionnable (bouton agrandir de Windows, plein écran avec F11)
-        cv2.namedWindow(FENETRE, cv2.WINDOW_NORMAL)
-        cv2.resizeWindow(FENETRE, LARGEUR, HAUTEUR)
-        cv2.setMouseCallback(FENETRE, self.souris)
-        t0, n = time.time(), 0
-        while self.continuer:
-            ok, image = cam.read()
-            if not ok:
-                image = np.zeros((CAM_H, CAM_L, 3), np.uint8)
-                cv2.putText(image, "Webcam introuvable", (120, 240), cv2.FONT_HERSHEY_SIMPLEX,
-                            1.2, (0, 0, 255), 3)
-                if isinstance(self.source, str):
+        try:
+            # fenêtre redimensionnable (bouton agrandir de Windows, plein écran avec F11)
+            cv2.namedWindow(FENETRE, cv2.WINDOW_NORMAL)
+            cv2.resizeWindow(FENETRE, LARGEUR, HAUTEUR)
+            cv2.setMouseCallback(FENETRE, self.souris)
+            t0, n, echecs = time.time(), 0, 0
+            while self.continuer:
+                ok, image = cam.read()
+                if not ok:
+                    if isinstance(self.source, str):
+                        break                       # fin de la vidéo de test
+                    echecs += 1
+                    image = np.zeros((CAM_H, CAM_L, 3), np.uint8)
+                    cv2.putText(image, "Webcam perdue : reconnexion...", (60, 240),
+                                cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 255), 2)
+                    if echecs % 20 == 0:
+                        # webcam coupée (veille, câble...) : on la referme puis on la rouvre
+                        cam.release()
+                        cam = self.ouvrir_camera()
+                    time.sleep(0.1)
+                else:
+                    echecs = 0
+                    if self.miroir:
+                        image = cv2.flip(image, 1)
+                temps = n / self.fps_video if self.fps_video else time.time() - t0
+                n += 1
+                cv2.imshow(FENETRE, self.etape(image, temps))
+                k = cv2.waitKeyEx(1)
+                if k in (0x7A0000, 0xFFC8):         # F11 (Windows, Linux)
+                    self.basculer_plein_ecran()
+                else:
+                    self.touche(k & 0xFF if k >= 0 else -1)
+                if self.clic is not None:
+                    a, self.clic = self.clic, None
+                    self.action(a)
+                try:
+                    if cv2.getWindowProperty(FENETRE, cv2.WND_PROP_VISIBLE) < 1:
+                        break
+                except cv2.error:
                     break
-                time.sleep(0.1)
-            elif self.miroir:
-                image = cv2.flip(image, 1)
-            temps = n / self.fps_video if self.fps_video else time.time() - t0
-            n += 1
-            cv2.imshow(FENETRE, self.etape(image, temps))
-            k = cv2.waitKeyEx(1)
-            if k in (0x7A0000, 0xFFC8):         # F11 (Windows, Linux)
-                self.basculer_plein_ecran()
-            else:
-                self.touche(k & 0xFF if k >= 0 else -1)
-            if self.clic is not None:
-                a, self.clic = self.clic, None
-                self.action(a)
-            try:
-                if cv2.getWindowProperty(FENETRE, cv2.WND_PROP_VISIBLE) < 1:
-                    break
-            except cv2.error:
-                break
-        cam.release()
-        cv2.destroyAllWindows()
-        self.rec.fermer()
+        finally:
+            # toujours libérer la webcam et rendre la veille, même en cas d'erreur
+            cam.release()
+            cv2.destroyAllWindows()
+            self.rec.fermer()
+            empecher_veille(False)
+
+
+def empecher_veille(actif):
+    """Windows : empêche la mise en veille (et l'extinction de l'écran) tant que l'appli
+    est ouverte, comme un lecteur vidéo. La veille coupe la webcam en pleine lecture."""
+    if not sys.platform.startswith("win"):
+        return
+    try:
+        import ctypes
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED, ES_DISPLAY_REQUIRED = 0x80000000, 0x1, 0x2
+        etat = ES_CONTINUOUS | (ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED if actif else 0)
+        ctypes.windll.kernel32.SetThreadExecutionState(etat)
+    except Exception:
+        pass
 
 
 def main():
