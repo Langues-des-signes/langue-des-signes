@@ -128,8 +128,49 @@ def nettoyer_masque(masque):
     etapes["morphologie"] = m
     m = boucher_petits_trous(m)
     m = plus_grande_composante(m)
+    etapes["composante"] = m
+    if config.COUPER_AVANT_BRAS:
+        m, etapes["paume"] = couper_avant_bras(m)
     etapes["main"] = m
     return m, etapes
+
+
+def couper_avant_bras(masque, rapport=None):
+    """Retire le poignet et l'avant-bras du masque (manches courtes, bras nus).
+
+    1. Transformée de distance : chaque pixel de la main reçoit sa distance au bord du
+       masque. Le maximum est le centre de la paume, sa valeur est le rayon de la paume.
+    2. Le bras sort forcément par un bord du cadre : la moyenne des pixels du masque qui
+       touchent le bord, vue depuis le centre de la paume, donne la direction du bras.
+    3. On enlève tout ce qui est plus loin que « rapport » fois le rayon de la paume dans
+       cette direction (le poignet est à environ 1,2 à 1,5 rayon du centre).
+    Si le masque ne touche aucun bord, il n'y a pas de bras visible : on ne coupe rien.
+    Renvoie le masque et (centre, rayon, direction) pour l'affichage, ou None.
+    """
+    rapport = config.RAPPORT_POIGNET if rapport is None else rapport
+    if not masque.any():
+        return masque, None
+    distance = cv2.distanceTransform(masque, cv2.DIST_L2, 5)
+    rayon = float(distance.max())
+    cy, cx = np.unravel_index(int(np.argmax(distance)), distance.shape)
+    h, w = masque.shape
+    bord = np.zeros_like(masque, dtype=bool)
+    bord[:2, :], bord[-2:, :], bord[:, :2], bord[:, -2:] = True, True, True, True
+    ys, xs = np.nonzero((masque > 0) & bord)
+    if len(xs) < max(3, 0.5 * rayon):          # aucun bras ne sort du cadre
+        return masque, ((cx, cy), rayon, None)
+    dx, dy = xs.mean() - cx, ys.mean() - cy
+    norme = np.hypot(dx, dy)
+    if norme < 1e-6:
+        return masque, ((cx, cy), rayon, None)
+    dx, dy = dx / norme, dy / norme
+    yy, xx = np.mgrid[0:h, 0:w]
+    projection = (xx - cx) * dx + (yy - cy) * dy   # distance au centre, vers le bras
+    coupe = np.where(projection > rapport * rayon, 0, masque).astype(np.uint8)
+    coupe = plus_grande_composante(coupe, aire_min_ratio=0)
+    if coupe.sum() < 0.5 * masque.sum():       # sécurité : on aurait coupé la main
+        return masque, ((cx, cy), rayon, None)
+    return coupe, ((cx, cy), rayon, (dx, dy))
 
 
 def boite_carree(masque, marge=0.15):

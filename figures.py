@@ -57,13 +57,14 @@ def main():
         (r["peau"], f"3. Seuillage peau\n{seuils}", "gray"),
         (r["median"], "4. Filtre médian", "gray"),
         (r["morphologie"], "5. Ouverture + fermeture", "gray"),
-        (r["main"], "6. Plus grande composante", "gray"),
+        (r["composante"], "6. Plus grande composante", "gray"),
+        (r["main"], "7. Avant-bras coupé\n(transformée de distance)", "gray"),
         (r["entree_cnn"] if r["entree_cnn"] is not None else np.zeros((28, 28)),
-         "7. Entrée du CNN (28 x 28)", "gray"),
+         "8. Entrée du CNN (28 x 28)", "gray"),
     ]
-    plt.figure(figsize=(16, 8))
+    plt.figure(figsize=(16, 12))
     for i, (img, titre, cmap) in enumerate(vues):
-        plt.subplot(2, 4, i + 1)
+        plt.subplot(3, 3, i + 1)
         plt.imshow(img, cmap=cmap)
         plt.title(titre, fontsize=9)
         plt.axis("off")

@@ -693,8 +693,15 @@ class App:
 
         if methode == "cnn-peau":
             et = r["etapes"] or {}
+            masque = et.get("main")
+            if masque is not None and et.get("paume") is not None:
+                # centre et rayon de la paume (transformée de distance), en vert
+                masque = cv2.cvtColor(masque, cv2.COLOR_GRAY2BGR)
+                (cx, cy), rayon, _ = et["paume"]
+                cv2.circle(masque, (int(cx), int(cy)), max(2, int(rayon)), (0, 200, 0), 2)
+                cv2.circle(masque, (int(cx), int(cy)), 4, (0, 200, 0), -1)
             return [(et.get("zone"), "1. Zone jaune"), (et.get("peau"), "2. Peau (YCbCr)"),
-                    (et.get("main"), "3. Masque nettoyé"),
+                    (masque, "3. Main sans le bras"),
                     (et.get("entree_cnn"), "4. Entrée du CNN")]
         main = r["main"]
         if main is None:

@@ -43,6 +43,11 @@ CR_MIN, CR_MAX = 133, 173
 # GAUCHE de l'écran, donc le cadre est à gauche quand on signe de la main gauche.
 ZONE = (0.05, 0.10, 0.45, 0.75) if MAIN_UTILISEE == "gauche" else (0.55, 0.10, 0.95, 0.75)
 
+# Coupure de l'avant-bras (moteur « Couleur de peau + CNN ») : on garde la main jusqu'au
+# poignet, situé à RAPPORT_POIGNET fois le rayon de la paume depuis son centre.
+COUPER_AVANT_BRAS = True
+RAPPORT_POIGNET = 1.4
+
 # Lissage dans le temps pour le direct
 NB_IMAGES_VOTE = 10        # vote majoritaire sur les 10 dernières images
 CONFIANCE_MIN = 0.6        # en dessous, on n'affiche pas de lettre
