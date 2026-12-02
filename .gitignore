@@ -23,3 +23,7 @@ modeles/cnn_choisi.txt
 
 # Notes personnelles pour Claude
 CONTEXTE.md
+
+# Sauvegarde locale des modèles pour la présentation (figer / restaurer_presentation.bat)
+modeles_presentation/
+modeles/peau.json

@@ -70,6 +70,17 @@ def entrainer(test_personne=None, rapide=False, log=print):
     if len(lettres) < 2:
         log("Il faut au moins 2 lettres différentes pour entraîner.")
         return None
+    if rapide:
+        # après une correction en direct : un kNN sur toutes les données, sans test ni
+        # copies augmentées, pour que ce soit vraiment instantané
+        clf = classifieurs(rapide=True)["kNN (k=5)"]
+        clf.fit(X, y)
+        config.DOSSIER_MODELES.mkdir(exist_ok=True)
+        joblib.dump(clf, config.DOSSIER_MODELES / "points.joblib")
+        log("Correction apprise. (« Mettre à jour la reconnaissance » refait le meilleur "
+            "modèle.)")
+        return {"scores": {}, "meilleur": "kNN (k=5)", "precision": float("nan"),
+                "lettres": lettres, "n": len(X)}
 
     if test_personne is not None and test_personne not in set(pers.tolist()):
         log("Séance de test inconnue : test sur 20 % des signes au hasard.")

@@ -58,6 +58,7 @@ DUREE_ESPACE = 1.5         # secondes sans main pour ajouter un espace
 # Application (app.py)
 NB_PAR_LETTRE = 100        # exemples enregistrés par lettre dans « Enregistrer des signes »
 NB_CORRECTION = 40         # exemples enregistrés quand on corrige une lettre en direct
+DUREE_MAX_CORRECTION = 6.0 # secondes au plus pour une correction (si la main est mal vue)
 MAX_PAR_LETTRE = 300       # par séance : au-delà, on n'ajoute plus de corrections
 NB_IMAGES_TEST = 45        # images analysées par lettre dans « Comparer les 3 moteurs »
 DECOMPTE = 3               # secondes avant l'enregistrement d'une lettre

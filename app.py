@@ -12,6 +12,7 @@ Lancement : double-clic sur lancer.bat (ou python app.py).
   Comparer  : test des 3 moteurs sur les mêmes images de la webcam (scores pour le rapport).
 """
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -96,18 +97,7 @@ ORDRE_MOTEURS = ["points", "cnn-mp", "cnn-peau"]
 COTE = {"gauche": "GAUCHE", "droite": "DROITE", "les deux": "gauche ou droite"}[
     config.MAIN_UTILISEE]
 
-# Message affiché en arrivant sur chaque écran : ce qu'on y fait
-EXPLICATIONS_ECRAN = {
-    "apprendre": f"Regarde le dessin de la lettre, fais pareil avec ta main {COTE}, puis "
-                 "appuie sur espace : l'appli enregistre ta main pendant quelques secondes.",
-    "direct": f"Fais une lettre avec ta main {COTE} et garde-la une seconde : elle s'écrit en "
-              "bas. Si c'est faux, garde le signe et tape la bonne lettre au clavier.",
-    "entrainer": "Clique sur « Mettre à jour la reconnaissance » pour que l'appli apprenne "
-                 "tous les signes enregistrés. Le score s'affiche à gauche.",
-    "comparer": "Test des 3 moteurs : pour chaque lettre, fais le signe DANS LE CADRE JAUNE et "
-                "appuie sur espace. Les 3 moteurs regardent les mêmes images ; les scores "
-                "sont enregistrés à la fin dans le dossier des résultats.",
-}
+FICHIER_CALIBRAGE = config.DOSSIER_MODELES / "peau.json"   # dernier calibrage de la peau
 
 # Dossiers qu'on peut ouvrir depuis l'appli
 DOSSIERS = {"dossier_figures": config.DOSSIER_FIGURES,
@@ -199,6 +189,7 @@ class App:
         self.fps_video = fps_video          # pour les tests sur une vidéo
         references.telecharger_en_fond()     # images d'exemple (une seule fois)
         self.rec = Reconnaisseur(avec_mediapipe=True)
+        self.charger_calibrage()            # dernier calibrage de la peau, s'il existe
         self.lissage = Lissage()
         self.etat = "accueil"
         self.methode = None
@@ -235,6 +226,8 @@ class App:
         # Direct
         self.correction = None              # lettre en cours d'enregistrement
         self.corrigees = 0
+        self.images_correction = []         # (image, main) gardées en mémoire
+        self.debut_correction = 0.0
         self.tampon = deque()               # (temps, main) des dernières secondes (J et Z)
         self.geste_vu = None                # (lettre, temps de fin d'affichage)
         self.pause_geste = 0.0
@@ -285,11 +278,56 @@ class App:
                      if sum(1 for l in config.LETTRES if d.get(l, 0) > 0) >= 20]
         return max(completes) if completes else max(self.comptes)
 
-    def entrainer_points(self, rapide=False):
+    def sauver_calibrage(self):
+        """Garde le calibrage de la peau dans modeles/peau.json : il est rechargé au prochain
+        lancement (il fait partie des réglages figés pour la présentation)."""
+        s = self.rec.seuils
+        try:
+            config.DOSSIER_MODELES.mkdir(exist_ok=True)
+            FICHIER_CALIBRAGE.write_text(json.dumps(
+                {"cb_min": s.cb_min, "cb_max": s.cb_max, "cr_min": s.cr_min,
+                 "cr_max": s.cr_max}), encoding="utf-8")
+        except OSError:
+            pass
+
+    def charger_calibrage(self):
+        try:
+            d = json.loads(FICHIER_CALIBRAGE.read_text(encoding="utf-8"))
+            self.rec.seuils = pre.SeuilsPeau(int(d["cb_min"]), int(d["cb_max"]),
+                                             int(d["cr_min"]), int(d["cr_max"]))
+            self.rec.seuils_calibres = True
+        except (OSError, ValueError, KeyError):
+            pass
+
+    def finir_correction(self):
+        """Fin d'une correction : écrit les images capturées puis réapprend, le tout en
+        arrière-plan pour que la fenêtre ne se fige pas."""
+        lettre, images = self.correction, self.images_correction
+        self.correction, self.images_correction = None, []
+        if len(images) < 10:
+            self.dire(f"Correction de {lettre} annulée : ta main n'a pas été assez vue. "
+                      "Recommence en gardant toute la main dans l'image.", 5)
+            return
+        depart, self.numero = self.numero, self.numero + len(images)
+        personne, seance = self.personne, self.seance
+
+        def ecrire():
+            for k, (img, m) in enumerate(images):
+                enregistrer_exemple(img, m, lettre, personne, depart + k, seance)
+            self.comptes = compter_exemples()
+
+        if not self.entrainer_points(rapide=True, avant=ecrire):
+            ecrire()          # un entraînement tourne déjà : on garde au moins les images
+        self.dire(f"{len(images)} exemples de {lettre} ajoutés. L'appli réapprend "
+                  "(quelques secondes)...", 4)
+
+    def entrainer_points(self, rapide=False, avant=None):
         import entrainer_points
         test = None if rapide else self.seance_de_test()
 
         def fonction(log):
+            if avant is not None:
+                avant()
             r = entrainer_points.entrainer(test, rapide=rapide, log=log)
             if not rapide:
                 entrainer_points.entrainer_gestes(test, log=log)
@@ -330,8 +368,6 @@ class App:
         self.comptes = compter_exemples()
         self.alphabet = False
         self.confirmer_suppression = False
-        if etat in EXPLICATIONS_ECRAN:
-            self.dire(EXPLICATIONS_ECRAN[etat], 7)
         if etat == "direct":
             dispo = self.rec.disponibles()
             if self.methode not in dispo:
@@ -361,9 +397,6 @@ class App:
                 cv2.resizeWindow(FENETRE, LARGEUR, HAUTEUR)
         except cv2.error:
             pass
-        if self.plein_ecran:
-            self.dire("Plein écran. Appuie sur F11 ou sur le bouton « Plein écran » du menu "
-                      "pour revenir en fenêtre.", 4)
 
     # -------------------------------------------------------------- dessin
     def nouveau_canevas(self):
@@ -533,8 +566,6 @@ class App:
         completes = sum(1 for l2 in ORDRE if self.total(l2) >= self.objectif(l2))
         y = self.texte(x, 372, f"Signes enregistrés : {nb_ex} exemples, "
                                f"{completes}/{len(ORDRE)} lettres", 15, BLANC)
-        y = self.texte(x, y, "Plus il y a de mains différentes (amis, famille...), mieux "
-                             "l'appli reconnaît tout le monde.", 13, GRIS, largeur=l)
         self.bouton(x, max(y + 10, 452), l, 34, "Quitter", "quitter")
 
     # -------------------------------------------------------------- apprendre
@@ -585,8 +616,6 @@ class App:
         self.enregistrees, self.repetition, self.geste = 0, 0, []
 
     def lettre_suivante(self):
-        self.dire(f"Lettre {ORDRE[self.i_lettre] if ORDRE[self.i_lettre] != config.AUTRE else '~'}"
-                  " enregistrée ! On passe à la suivante.", 2)
         if self.i_lettre < len(ORDRE) - 1:
             self.i_lettre += 1
             self.phase = "pret"
@@ -755,7 +784,7 @@ class App:
         vue = image.copy()
         methode = self.methode
         r = {"probas": None, "boite": None, "main": main, "etapes": None}
-        if methode is not None:
+        if methode is not None and self.correction is None:   # inutile pendant une correction
             r = self.rec.predire(image, methode, self.t * 1000, main=main)
         self.reconnaitre_geste(main)
         geste_actif = self.geste_vu is not None and self.t < self.geste_vu[1]
@@ -764,15 +793,15 @@ class App:
         if geste_actif:
             lettre = self.geste_vu[0]
 
-        # correction : on enregistre la bonne lettre puis on réentraîne
+        # correction : on garde les images en mémoire (rien n'est écrit sur le disque pendant
+        # la capture), puis on écrit tout d'un coup et on réapprend en arrière-plan
         if self.correction is not None:
-            if self.enregistrer(image, main, self.correction):
+            if main is not None:
+                self.images_correction.append((image.copy(), main))
                 self.corrigees += 1
-            if self.corrigees >= config.NB_CORRECTION:
-                self.dire(f"{self.corrigees} exemples de {self.correction} ajoutés. "
-                          "L'appli réapprend (une seconde)...", 4)
-                self.correction = None
-                self.entrainer_points(rapide=True)
+            if self.corrigees >= config.NB_CORRECTION or \
+                    self.t - self.debut_correction > config.DUREE_MAX_CORRECTION:
+                self.finir_correction()
 
         if methode == "cnn-peau":
             _, (x1, y1, x2, y2) = pre.extraire_zone(vue)
@@ -809,7 +838,8 @@ class App:
             self.exemple(affichee, x + 150, 28, l - 150, 140)
         if self.correction is not None:
             self.texte(x, 175, f"J'apprends {self.correction} : "
-                               f"{self.corrigees}/{config.NB_CORRECTION}", 16, ROUGE)
+                               f"{self.corrigees}/{config.NB_CORRECTION}"
+                               + ("" if main is not None else "  (montre ta main !)"), 16, ROUGE)
         elif r["probas"] is not None:
             top = np.argsort(r["probas"])[::-1][:3]
             self.texte(x, 175, "Hésite entre : " + "  ".join(
@@ -1088,17 +1118,11 @@ class App:
                 self.aller("accueil")
         elif a == "alphabet":
             self.alphabet = not self.alphabet
-            if self.alphabet:
-                self.dire("Voici les 26 lettres. Clique sur « Cacher l'alphabet » (ou Échap) "
-                          "pour revoir la caméra.", 4)
         elif a == "plein_ecran":
             self.basculer_plein_ecran()
         elif a == "avance":
             self.avance = not self.avance
-            if self.avance:
-                self.dire("Options avancées : choisis un moteur de reconnaissance, affiche "
-                          "les étapes du traitement ou fais une capture pour le rapport.", 5)
-            else:
+            if not self.avance:
                 self.debug = False
         # apprendre
         elif a == "commencer":
@@ -1124,7 +1148,7 @@ class App:
             if m in self.rec.disponibles():
                 self.methode = m
                 self.lissage.votes.clear()
-                self.dire(f"Moteur choisi : {MOTEURS[m][0]}. {MOTEURS[m][1]}", 6)
+                self.dire(f"Moteur choisi : {MOTEURS[m][0]}.", 2)
             elif m == "points":
                 self.dire("Ce moteur n'est pas encore prêt : enregistre des signes puis "
                           "« Mettre à jour la reconnaissance ».", 5)
@@ -1134,10 +1158,6 @@ class App:
             self.lissage.texte = ""
         elif a == "debug":
             self.debug = not self.debug
-            if self.debug:
-                self.dire("Les étapes du traitement sont affichées en bas de l'image : ce que "
-                          f"fait le moteur « {MOTEURS[self.methode][0]} » pour trouver la "
-                          "lettre.", 5)
         elif a == "capture":
             config.DOSSIER_FIGURES.mkdir(exist_ok=True)
             nom = f"capture_{self.etat}_{time.strftime('%Y%m%d_%H%M%S')}.png"
@@ -1156,6 +1176,7 @@ class App:
             else:
                 self.rec.seuils = seuils
                 self.rec.seuils_calibres = True
+                self.sauver_calibrage()
                 self.dire("Couleur de peau apprise sur ce qu'il y avait AU CENTRE du cadre "
                           "jaune. Vérifie la 2e image des étapes : seule la main doit être "
                           "blanche. Sinon, clique sur « Remettre à zéro ».", 7)
@@ -1167,6 +1188,10 @@ class App:
             self.rec.seuils = pre.SeuilsPeau()
             self.rec.seuils_calibres = False
             self.rec.fond = None
+            try:
+                FICHIER_CALIBRAGE.unlink(missing_ok=True)
+            except OSError:
+                pass
             self.dire("Réglages remis à zéro : couleur de peau par défaut, aucun décor "
                       "mémorisé.", 4)
         # entraîner
@@ -1265,6 +1290,7 @@ class App:
                               "Refais-la plutôt dans « Enregistrer des signes ».", 4)
                 else:
                     self.correction, self.corrigees = c, 0
+                    self.images_correction, self.debut_correction = [], self.t
                     self.dire(f"Garde le signe {c} : j'enregistre quelques images puis je "
                               "l'apprends.", 3)
             elif k == 8:
