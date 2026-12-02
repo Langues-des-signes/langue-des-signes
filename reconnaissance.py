@@ -11,7 +11,7 @@ import numpy as np
 
 import config
 import pretraitement as pre
-from outils import image_vers_28
+from outils import image_vers_cnn
 
 METHODES = ["cnn-peau", "cnn-mp", "points"]
 
@@ -19,6 +19,7 @@ METHODES = ["cnn-peau", "cnn-mp", "points"]
 class Reconnaisseur:
     def __init__(self, avec_mediapipe=True):
         self.cnn = None
+        self.taille_cnn = config.TAILLE_CNN   # 28 ou 64 selon le CNN chargé
         self.clf_points = None
         self.gestes = None        # modèle des gestes J et Z
         self.detecteur = None
@@ -42,12 +43,18 @@ class Reconnaisseur:
                 print("Modèle des gestes chargé")
         if cnn:
             self.cnn = None
-            for nom in ["cnn_affine.keras", "cnn.keras"]:
+            # le CNN gardé par « Améliorer le CNN » (le meilleur des deux), sinon les autres
+            ordre = ["cnn_affine.keras", "cnn.keras"]
+            choix = config.DOSSIER_MODELES / "cnn_choisi.txt"
+            if choix.exists():
+                ordre.insert(0, choix.read_text(encoding="utf-8").strip())
+            for nom in ordre:
                 f = config.DOSSIER_MODELES / nom
-                if f.exists():
+                if nom and f.exists():
                     import keras
                     self.cnn = keras.models.load_model(f)
-                    print("CNN chargé :", nom)
+                    self.taille_cnn = int(self.cnn.input_shape[1])
+                    print("CNN chargé :", nom, f"({self.taille_cnn} x {self.taille_cnn})")
                     break
         if points:
             f = config.DOSSIER_MODELES / "points.joblib"
@@ -80,7 +87,7 @@ class Reconnaisseur:
         r = {"probas": None, "boite": None, "main": None, "etapes": None}
         if methode == "cnn-peau":
             et = pre.chaine_complete(image, self.seuils, self.fond,
-                                     masquer_fond=self.masquer_fond)
+                                     masquer_fond=self.masquer_fond, taille=self.taille_cnn)
             r["etapes"] = et
             if et["entree_cnn"] is not None:
                 r["boite"] = et["boite"]
@@ -102,9 +109,9 @@ class Reconnaisseur:
         else:  # cnn-mp
             x1, y1, x2, y2 = main["boite"]
             if x2 - x1 > 10 and y2 - y1 > 10:
-                x28 = image_vers_28(image[y1:y2, x1:x2])
-                r["etapes"] = {"entree_cnn": x28}
-                r["probas"] = self._cnn(x28)
+                x = image_vers_cnn(image[y1:y2, x1:x2], self.taille_cnn)
+                r["etapes"] = {"entree_cnn": x}
+                r["probas"] = self._cnn(x)
         return r
 
 

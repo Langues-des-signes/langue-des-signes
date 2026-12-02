@@ -18,6 +18,8 @@ modeles/hand_landmarker.task
 modeles/points.joblib
 modeles/gestes.joblib
 modeles/cnn_affine.keras
+modeles/cnn_64.keras
+modeles/cnn_choisi.txt
 
 # Notes personnelles pour Claude
 CONTEXTE.md

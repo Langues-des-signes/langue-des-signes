@@ -18,6 +18,7 @@ ALPHABET = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 DOSSIER_REFERENCES = RACINE / "references"     # images d'exemple des 26 lettres
 
 TAILLE_CNN = 28  # les images de Sign MNIST font 28 x 28
+TAILLE_CNN_GRAND = 64   # second CNN, entraîné seulement sur nos photos : le pouce reste visible
 
 # Main utilisée pour signer : "gauche", "droite" ou "les deux".
 # Pour l'instant on ne signe qu'avec la main GAUCHE : l'autre main est ignorée, ce qui

@@ -59,11 +59,16 @@ def il_y_a_des_points():
     return len(fichiers(DOSSIER_POINTS)) > 0
 
 
-def image_vers_28(image_bgr):
-    """Image couleur de la main -> 28 x 28 en niveaux de gris, histogramme étiré."""
+def image_vers_cnn(image_bgr, taille=28):
+    """Image couleur de la main -> taille x taille en niveaux de gris, histogramme étiré."""
     gris = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
-    petit = cv2.resize(gris, (28, 28), interpolation=cv2.INTER_AREA)
+    petit = cv2.resize(gris, (taille, taille), interpolation=cv2.INTER_AREA)
     return (petit - petit.min()) / (petit.max() - petit.min() + 1e-6)
+
+
+def image_vers_28(image_bgr):
+    """Image couleur de la main -> 28 x 28 (format de Sign MNIST)."""
+    return image_vers_cnn(image_bgr, 28)
 
 
 def decouper(personnes, y, test_personne=None, part_test=0.2, graine=0):
@@ -112,8 +117,9 @@ def charger_sequences():
     return np.array(X, np.float32), np.array(y, int), np.array(pers)
 
 
-def charger_images_perso(test_personne=None):
-    """Lit donnees/images/<lettre>/<séance>_*.jpg (ou .png) et prépare des images 28 x 28."""
+def charger_images_perso(test_personne=None, taille=28):
+    """Lit donnees/images/<lettre>/<séance>_*.jpg (ou .png) et prépare des images
+    taille x taille (28 pour le CNN de base, 64 pour le grand CNN)."""
     x, y, pers = [], [], []
     for k, lettre in enumerate(config.LETTRES):
         dossier = DOSSIER_IMAGES / lettre
@@ -123,11 +129,11 @@ def charger_images_perso(test_personne=None):
             img = cv2.imread(str(f))
             if img is None:
                 continue
-            x.append(image_vers_28(img))
+            x.append(image_vers_cnn(img, taille))
             y.append(k)
             pers.append(f.name.split("_")[0])
     if not x:
-        empty = np.zeros((0, 28, 28, 1), np.float32)
+        empty = np.zeros((0, taille, taille, 1), np.float32)
         return (empty, np.zeros(0, int)), (empty, np.zeros(0, int)), []
     x = np.array(x, np.float32)[..., None]
     y = np.array(y)
@@ -247,7 +253,8 @@ def tout_supprimer():
     for dossier in (DOSSIER_POINTS, DOSSIER_SEQUENCES, DOSSIER_IMAGES):
         if dossier.exists():
             shutil.rmtree(dossier)
-    for nom in ("points.joblib", "gestes.joblib", "cnn_affine.keras"):
+    for nom in ("points.joblib", "gestes.joblib", "cnn_affine.keras", "cnn_64.keras",
+                "cnn_choisi.txt"):
         f = config.DOSSIER_MODELES / nom
         if f.exists():
             f.unlink()

@@ -233,11 +233,12 @@ def vers_cnn(image_bgr, boite, masque=None, masquer_fond=False, taille=config.TA
     return (petit - mn) / (mx - mn + 1e-6)
 
 
-def chaine_complete(image_bgr, seuils, fond_bgr=None, zone=config.ZONE, masquer_fond=False):
+def chaine_complete(image_bgr, seuils, fond_bgr=None, zone=config.ZONE, masquer_fond=False,
+                    taille=config.TAILLE_CNN):
     """Applique toute la chaîne à une image de la webcam.
 
     Renvoie un dictionnaire avec toutes les étapes intermédiaires. Les clés utiles :
-      'entree_cnn' : image 28 x 28 prête pour le CNN (None si pas de main)
+      'entree_cnn' : image taille x taille prête pour le CNN (None si pas de main)
       'boite'      : boîte de la main dans l'image complète (None si pas de main)
     """
     r = {}
@@ -264,7 +265,7 @@ def chaine_complete(image_bgr, seuils, fond_bgr=None, zone=config.ZONE, masquer_
         r["boite"] = None
         r["entree_cnn"] = None
         return r
-    r["entree_cnn"] = vers_cnn(image_bgr, boite, masque_image, masquer_fond)
+    r["entree_cnn"] = vers_cnn(image_bgr, boite, masque_image, masquer_fond, taille)
     r["boite"] = boite
     return r
 

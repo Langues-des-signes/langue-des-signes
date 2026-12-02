@@ -155,5 +155,77 @@ def affiner(test_personne=None, epoques=40, log=print, modele=None):
     return {"avant": acc0, "apres": acc1}
 
 
+def creer_modele_64(nb_classes=len(config.LETTRES)):
+    """CNN pour des images 64 x 64, entraîné seulement sur nos photos (Sign MNIST n'existe
+    qu'en 28 x 28). Trois blocs convolution + max pooling, puis deux couches denses.
+    Pas de miroir dans l'augmentation : on ne signe qu'avec la main gauche."""
+    t = config.TAILLE_CNN_GRAND
+    augmentation = keras.Sequential([
+        layers.RandomRotation(0.08),
+        layers.RandomZoom(0.15),
+        layers.RandomTranslation(0.1, 0.1),
+        layers.RandomContrast(0.3),
+    ], name="augmentation")
+    modele = keras.Sequential([
+        layers.Input(shape=(t, t, 1)),
+        augmentation,
+        layers.Conv2D(32, 3, activation="relu"),
+        layers.MaxPooling2D(2),
+        layers.Conv2D(64, 3, activation="relu"),
+        layers.MaxPooling2D(2),
+        layers.Conv2D(128, 3, activation="relu"),
+        layers.MaxPooling2D(2),
+        layers.Flatten(),
+        layers.Dropout(0.5),
+        layers.Dense(128, activation="relu"),
+        layers.Dropout(0.5),
+        layers.Dense(nb_classes, activation="softmax"),
+    ])
+    modele.compile(optimizer=keras.optimizers.Adam(1e-3),
+                   loss="sparse_categorical_crossentropy", metrics=["accuracy"])
+    return modele
+
+
+def entrainer_64(test_personne=None, epoques=40, log=print):
+    """Entraîne le CNN 64 x 64 sur nos photos et l'enregistre dans modeles/cnn_64.keras.
+    Renvoie sa précision sur le test (même découpage que l'affinage du CNN 28 x 28), ou None."""
+    config.DOSSIER_FIGURES.mkdir(exist_ok=True)
+    t = config.TAILLE_CNN_GRAND
+    (x, y), (xt, yt), personnes = charger_images_perso(test_personne, taille=t)
+    if len(x) == 0 or len(xt) == 0:
+        log("Pas assez d'images dans donnees/images pour le CNN 64 x 64.")
+        return None
+    log(f"CNN {t} x {t} : {len(x)} images pour l'entraînement, {len(xt)} pour le test")
+    modele = creer_modele_64()
+    entrainer(modele, x, y, xt, yt, epoques, "cnn_64", lot=32,
+              log=None if log is print else log, patience=8)
+    _, acc = modele.evaluate(xt, yt, verbose=0)
+    log(f"Précision du CNN {t} x {t} : {100 * acc:.1f} %")
+    matrice_confusion(yt, modele.predict(xt, verbose=0).argmax(1),
+                      f"CNN {t} x {t} (nos images, test)", "confusion_cnn_64.png")
+    config.DOSSIER_MODELES.mkdir(exist_ok=True)
+    modele.save(config.DOSSIER_MODELES / "cnn_64.keras")
+    with open(config.DOSSIER_FIGURES / "resultats_cnn.csv", "a", newline="") as f:
+        csv.writer(f).writerow(["cnn_64", test_personne, len(x), len(xt), "", acc])
+    return float(acc)
+
+
+def garder_le_meilleur(acc_28, acc_64, log=print):
+    """Écrit dans modeles/cnn_choisi.txt le CNN qui a la meilleure précision sur le test :
+    c'est celui que les moteurs « Photo de la main + CNN » et « Couleur de peau + CNN »
+    utiliseront."""
+    candidats = [(a, nom, taille) for a, nom, taille in
+                 [(acc_28, "cnn_affine.keras", 28), (acc_64, "cnn_64.keras", 64)]
+                 if a is not None and (config.DOSSIER_MODELES / nom).exists()]
+    if not candidats:
+        return None
+    acc, nom, taille = max(candidats)
+    (config.DOSSIER_MODELES / "cnn_choisi.txt").write_text(nom, encoding="utf-8")
+    autre = [f"{t} x {t} : {100 * a:.0f} %" for a, n, t in candidats if n != nom]
+    log(f"RÉSULTAT : CNN gardé = {taille} x {taille} ({100 * acc:.0f} % des lettres bien "
+        f"reconnues)" + (f", contre {autre[0]}." if autre else "."))
+    return nom
+
+
 if __name__ == "__main__":
     main()

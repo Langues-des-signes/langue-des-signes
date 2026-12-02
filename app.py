@@ -310,12 +310,18 @@ class App:
         def fonction(log):
             log("Chargement de TensorFlow...")
             import entrainer_cnn
-            return entrainer_cnn.affiner(test, epoques=40, log=log)
+            log("Étape 1/2 : CNN 28 x 28 (appris sur Sign MNIST, affiné sur vos photos)")
+            r28 = entrainer_cnn.affiner(test, epoques=40, log=log)
+            log("Étape 2/2 : CNN 64 x 64 (appris seulement sur vos photos)")
+            acc64 = entrainer_cnn.entrainer_64(test, epoques=40, log=log)
+            return entrainer_cnn.garder_le_meilleur(r28["apres"] if r28 else None, acc64,
+                                                     log=log)
 
         def fin(t):
             if t.resultat is not None:
                 self.rec.charger_modeles(points=False, gestes=False)
-                t.log("Terminé : le CNN amélioré est utilisé tout de suite.")
+                t.log(f"Terminé : le CNN {self.rec.taille_cnn} x {self.rec.taille_cnn} est "
+                      "utilisé tout de suite.")
 
         return self.lancer_tache("Amélioration du CNN", fonction, fin)
 
@@ -895,7 +901,7 @@ class App:
         self.bouton(x, 44, l, 66, "Mettre à jour la reconnaissance", "train_points",
                     (40, 90, 60), "Squelette de la main + gestes J et Z. Quelques secondes.")
         self.bouton(x, 118, l, 66, "Améliorer le CNN", "train_cnn", (40, 70, 110),
-                    "Pour comparer les moteurs dans le rapport. Quelques minutes.")
+                    "Entraîne 2 CNN (28 et 64 pixels), garde le meilleur. 15 à 30 min.")
         self.texte(x, 192, "Score mesuré sur :", 14, GRIS)
         choix = ("la dernière séance (jamais vue)" if self.test_seance
                  else "20 % des signes, au hasard")
@@ -1170,8 +1176,9 @@ class App:
                           "gauche dans quelques secondes.", 5)
         elif a == "train_cnn":
             if self.entrainer_cnn():
-                self.dire("Le CNN réapprend sur vos photos de mains : quelques minutes. Tu "
-                          "peux suivre l'avancement à gauche.", 5)
+                self.dire("Deux CNN apprennent sur vos photos de mains, puis l'appli garde le "
+                          "meilleur : 15 à 30 minutes. Ne ferme pas l'appli, l'avancement "
+                          "s'affiche à gauche.", 7)
         elif a == "test":
             self.test_seance = not self.test_seance
             if self.test_seance:
