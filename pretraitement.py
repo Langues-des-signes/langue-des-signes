@@ -47,23 +47,41 @@ def masque_peau(image_bgr, seuils):
     return cv2.inRange(ycrcb, bas, haut)
 
 
-def calibrer_peau(image_bgr, k=2.5, marge=6):
-    """Apprend les seuils de peau sur un carré au centre de l'image, où l'utilisateur
-    a posé sa paume. On prend moyenne +/- k écarts-types pour Cb et Cr."""
+def calibrer_peau(image_bgr, k=2.5, marge=4):
+    """Apprend les seuils de peau sur un petit carré au centre du cadre, où l'utilisateur a
+    posé sa paume, puis les sépare du fond.
+
+    1. Peau : médiane +/- k écarts « robustes » (1,4826 x écart absolu médian) de Cb et Cr
+       sur le carré central. La médiane n'est pas faussée par un bout de mur dans le carré
+       (la moyenne et l'écart-type, eux, l'étaient).
+    2. Fond : les bords haut, gauche et droit du cadre sont presque toujours du fond (le bras
+       entre par le bas). Ce qui sépare le mieux la peau d'un mur, c'est Cr (la peau est
+       plus rouge) : la limite basse de Cr est placée juste au-dessus de la couleur du fond.
+    """
     h, w = image_bgr.shape[:2]
-    c = min(h, w) // 6
-    patch = image_bgr[h // 2 - c:h // 2 + c, w // 2 - c:w // 2 + c]
-    ycrcb = cv2.cvtColor(patch, cv2.COLOR_BGR2YCrCb).reshape(-1, 3).astype(float)
-    cr, cb = ycrcb[:, 1], ycrcb[:, 2]
+    ycrcb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2YCrCb).astype(float)
+    c = max(4, min(h, w) // 10)
+    patch = ycrcb[h // 2 - c:h // 2 + c, w // 2 - c:w // 2 + c].reshape(-1, 3)
 
     def intervalle(v):
-        bas = int(max(0, v.mean() - k * v.std() - marge))
-        haut = int(min(255, v.mean() + k * v.std() + marge))
-        return bas, haut
+        med = float(np.median(v))
+        ecart = max(3.0, k * 1.4826 * float(np.median(np.abs(v - med))))
+        return int(max(0, med - ecart - marge)), int(min(255, med + ecart + marge)), med
 
-    cb_min, cb_max = intervalle(cb)
-    cr_min, cr_max = intervalle(cr)
+    cb_min, cb_max, _ = intervalle(patch[:, 2])
+    cr_min, cr_max, cr_med = intervalle(patch[:, 1])
+    b = max(3, min(h, w) // 40)
+    bords = np.concatenate([ycrcb[:b, :].reshape(-1, 3), ycrcb[:, :b].reshape(-1, 3),
+                            ycrcb[:, -b:].reshape(-1, 3)])
+    fond_cr = float(np.percentile(bords[:, 1], 95))
+    if fond_cr < cr_med - 3:                    # le fond est moins rouge que la peau
+        cr_min = int(max(cr_min, min(fond_cr + 2, cr_med - 3)))
     return SeuilsPeau(cb_min, cb_max, cr_min, cr_max)
+
+
+def part_de_peau(image_bgr, seuils):
+    """Proportion des pixels de l'image considérés comme de la peau (de 0 à 1)."""
+    return float((masque_peau(image_bgr, seuils) > 0).mean())
 
 
 def masque_mouvement(image_bgr, fond_bgr, seuil=None):
@@ -150,8 +168,13 @@ def couper_avant_bras(masque, rapport=None):
     rapport = config.RAPPORT_POIGNET if rapport is None else rapport
     if not masque.any():
         return masque, None
-    distance = cv2.distanceTransform(masque, cv2.DIST_L2, 5)
+    # bord noir d'un pixel : sinon, un masque blanc partout (mauvais calibrage) n'a aucun
+    # bord et la distance devient infinie
+    bordee = cv2.copyMakeBorder(masque, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
+    distance = cv2.distanceTransform(bordee, cv2.DIST_L2, 5)[1:-1, 1:-1]
     rayon = float(distance.max())
+    if not np.isfinite(rayon) or rayon <= 0:
+        return masque, None
     cy, cx = np.unravel_index(int(np.argmax(distance)), distance.shape)
     h, w = masque.shape
     bord = np.zeros_like(masque, dtype=bool)

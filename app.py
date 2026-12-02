@@ -1139,10 +1139,20 @@ class App:
                 cv2.imwrite(str(config.DOSSIER_FIGURES / nom), self.image_capture())
             self.dire(f"Capture enregistrée dans le dossier des résultats ({nom}).", 3)
         elif a == "calibrer":
-            self.rec.seuils = pre.calibrer_peau(pre.extraire_zone(self.derniere_image)[0])
-            self.rec.seuils_calibres = True
-            self.dire("Couleur de peau apprise sur ce qu'il y avait AU CENTRE du cadre jaune. "
-                      "Si ta paume n'y était pas, clique sur « Remettre à zéro ».", 6)
+            zone = pre.extraire_zone(self.derniere_image)[0]
+            seuils = pre.calibrer_peau(zone)
+            part = pre.part_de_peau(zone, seuils)
+            if part > 0.6:
+                # presque tout le cadre serait « de la peau » : le centre n'était pas la paume
+                self.dire(f"Calibrage refusé : {100 * part:.0f} % du cadre jaune ressemblait à "
+                          "de la peau. Mets ta paume ouverte bien AU CENTRE du cadre jaune, "
+                          "puis reclique.", 8)
+            else:
+                self.rec.seuils = seuils
+                self.rec.seuils_calibres = True
+                self.dire("Couleur de peau apprise sur ce qu'il y avait AU CENTRE du cadre "
+                          "jaune. Vérifie la 2e image des étapes : seule la main doit être "
+                          "blanche. Sinon, clique sur « Remettre à zéro ».", 7)
         elif a == "fond":
             self.rec.fond = self.derniere_image.copy()
             self.dire("Décor mémorisé : seul ce qui a changé depuis (ta main) est gardé. Si ta "
@@ -1315,7 +1325,22 @@ class App:
                         image = cv2.flip(image, 1)
                 temps = n / self.fps_video if self.fps_video else time.time() - t0
                 n += 1
-                cv2.imshow(FENETRE, self.etape(image, temps))
+                try:
+                    vue = self.etape(image, temps)
+                except Exception as e:      # une image ratée ne doit pas fermer l'appli
+                    print("ERREUR :", repr(e))
+                    if self.etat == "direct" and self.methode == "cnn-peau":
+                        self.action("reinitialiser")     # réglage de peau sans doute raté
+                        self.dire("Le réglage de la couleur de peau ne marchait pas : il a été "
+                                  "remis à zéro. Recommence « Calibrer peau » avec la paume "
+                                  "bien au centre du cadre jaune.", 7)
+                    else:
+                        self.dire(f"Petit problème sur une image ({type(e).__name__}).", 4)
+                    vue = np.zeros((HAUTEUR, LARGEUR, 3), np.uint8)
+                    cv2.putText(vue, "Erreur : voir le message dans la fenetre noire",
+                                (30, HAUTEUR // 2), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
+                                (0, 0, 255), 2)
+                cv2.imshow(FENETRE, vue)
                 k = cv2.waitKeyEx(1)
                 if k in (0x7A0000, 0xFFC8):         # F11 (Windows, Linux)
                     self.basculer_plein_ecran()
